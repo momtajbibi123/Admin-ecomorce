@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Global Admin Panel with Firebase</title>
+    
+    <!-- Icons & Fonts -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Dependencies -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap" rel="stylesheet"/>
+    <link href="https://fonts.material.symbols:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    
+    <!-- Firebase SDK (Compat Version) -->
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: { "primary": "#3b82f6", "surface-light": "#ffffff" },
+                    fontFamily: { "display": ["Plus Jakarta Sans", "sans-serif"], "body": ["Plus Jakarta Sans", "sans-serif"] },
+                },
+            },
+        }
+    </script>
+
+    <style>
+        /* --- ADMIN PANEL CSS --- */
+        :root {
+            --sidebar-bg: #1e293b;
+            --sidebar-text: #94a3b8;
+            --sidebar-active: #3b82f6;
+            --bg-light: #f1f5f9;
+            --white: #ffffff;
+            --text-dark: #334155;
+            --border: #e2e8f0;
+        }
+
+        body { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; }
+        .admin-body { display: flex; height: 100vh; background-color: var(--bg-light); overflow: hidden; }
+
+        /* Sidebar */
+        .sidebar {
+            width: 280px; background-color: var(--sidebar-bg); color: var(--white);
+            display: flex; flex-direction: column; transition: all 0.3s ease-in-out;
+            margin-left: 0; position: fixed; height: 100%; z-index: 1000;
+        }
+        .brand { height: 70px; display: flex; align-items: center; padding: 0 24px; font-size: 22px; font-weight: 700; border-bottom: 1px solid #334155; justify-content: space-between; }
+        .menu { flex: 1; padding-top: 20px; list-style: none; overflow-y: auto; }
+        
+        .menu-item { 
+            padding: 14px 24px; color: var(--sidebar-text); cursor: pointer; 
+            display: flex; align-items: center; transition: 0.2s; font-size: 16px; font-weight: 500;
+        }
+        .menu-item:hover, .menu-item.active { background-color: rgba(255,255,255,0.05); color: var(--white); border-left: 5px solid var(--sidebar-active); }
+        .menu-item i { width: 30px; font-size: 18px; }
+
+        /* Dropdown Styles */
+        .has-dropdown { position: relative; }
+        .dropdown-menu { display: none; background: #0f172a; padding-left: 0; list-style: none; }
+        .dropdown-menu.open { display: block; }
+        .dropdown-item { padding: 12px 24px 12px 54px; color: var(--sidebar-text); cursor: pointer; font-size: 15px; transition: 0.2s; display: flex; align-items: center; }
+        .dropdown-item:hover, .dropdown-item.active { color: var(--white); background: rgba(255,255,255,0.03); }
+        .dropdown-toggle-icon { margin-left: auto; font-size: 12px; transition: 0.3s; }
+        .has-dropdown.open .dropdown-toggle-icon { transform: rotate(180deg); }
+
+        /* Main Content */
+        .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; margin-left: 280px; width: calc(100% - 280px); transition: all 0.3s; }
+        header { height: 70px; background: var(--white); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; }
+        .header-left { display: flex; align-items: center; gap: 15px; }
+        
+        .content-wrapper { flex: 1; overflow-y: auto; padding: 0 !important; position: relative; }
+        .section { padding: 0 !important; display: none; animation: fadeIn 0.3s ease; }
+        .section.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Cards & Tables */
+        .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 15px; padding: 15px; margin-bottom: 0; }
+        .stat-card { background: var(--white); padding: 20px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); display: flex; align-items: center; justify-content: space-between; }
+        .stat-icon { width: 50px; height: 50px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+        .bg-blue { background: #eff6ff; color: #3b82f6; }
+        .bg-green { background: #ecfdf5; color: #10b981; }
+        .bg-purple { background: #f5f3ff; color: #8b5cf6; }
+        .bg-orange { background: #fff7ed; color: #f97316; }
+        
+        .table-container { background: var(--white); border-radius: 0 !important; box-shadow: none !important; overflow: hidden; margin-top: 0 !important; overflow-x: auto; width: 100% !important; border-bottom: 1px solid var(--border); }
+        .table-header { padding: 20px; border-bottom: 1px solid var(--border); }
+        table { width: 100%; border-collapse: collapse; min-width: 600px; }
+        th, td { padding: 15px 20px; text-align: left; border-bottom: 1px solid var(--border); font-size: 14px; vertical-align: middle; }
+        th { background: #f8fafc; font-weight: 600; color: #64748b; }
+        
+        .action-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0 !important; background: var(--white); padding: 15px; border-radius: 0 !important; box-shadow: none; border-bottom: 1px solid var(--border); }
+        .search-box { display: flex; align-items: center; background: #f1f5f9; padding: 8px 15px; border-radius: 6px; width: 300px; }
+        .search-box input { border: none; background: transparent; outline: none; margin-left: 10px; width: 100%; font-size: 14px; }
+        
+        .btn-primary { background: var(--sidebar-active); color: white; padding: 10px 20px; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; }
+        .btn-danger { background: #ef4444; color: white; padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; }
+        .btn-success { background: #10b981; color: white; padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; }
+
+        /* Slide Overlay & Modal */
+        .slide-overlay { position: fixed; top: 0; right: -100%; width: 100%; max-width: 550px; height: 100vh; background: #ffffff; box-shadow: -5px 0 15px rgba(0,0,0,0.1); z-index: 2000; transition: right 0.4s cubic-bezier(0.25, 0.8, 0.25, 1); overflow-y: auto; }
+        .slide-overlay.open { right: 0; }
+
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; justify-content: center; align-items: center; z-index: 3000; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+        .modal-overlay.show { opacity: 1; pointer-events: auto; }
+        .modal-box { background: white; width: 90%; max-width: 400px; padding: 25px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); transform: scale(0.9); transition: transform 0.3s; }
+        .modal-overlay.show .modal-box { transform: scale(1); }
+        
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .table-select { padding: 8px 12px; border: 1px solid #9ca3af; border-radius: 6px; background: white; font-size: 13px; outline: none; cursor: pointer; width: 100%; min-width: 140px; }
+
+        /* Custom Input Style */
+        .input-custom {
+            width: 100%;
+            background-color: white;
+            border: 1px solid #9ca3af;
+            color: #111827;
+            border-radius: 0.75rem;
+            padding: 0.875rem 1rem;
+            outline: none;
+            transition: all 0.2s;
+            box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+        }
+        .input-custom:focus { border-color: #3b82f6; ring: 2px; ring-color: rgba(59, 130, 246, 0.1); }
+        
+        .add-mini-btn { background: #3b82f6; color: white; width: 45px; height: 45px; border-radius: 8px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 24px; margin-left: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+
+        /* Image Slots with Progress Bar */
+        .img-slot {
+            width: 100px; height: 100px; border: 2px dashed #cbd5e1; border-radius: 10px; 
+            display: flex; align-items: center; justify-content: center; 
+            cursor: pointer; overflow: hidden; position: relative;
+            background-color: #f9fafb;
+        }
+        .img-slot img { width: 100%; height: 100%; object-fit: cover; }
+        .img-slot:hover { border-color: #3b82f6; background-color: #eff6ff; }
+        
+        .upload-progress {
+            position: absolute; bottom: 0; left: 0; height: 4px; width: 0%; 
+            background: #3b82f6; transition: width 0.5s;
+        }
+
+        /* Save Button Spinner */
+        .btn-loading { pointer-events: none; opacity: 0.8; }
+        .btn-loading span { display: none; }
+        .btn-loading::after {
+            content: ""; display: inline-block; width: 20px; height: 20px;
+            border: 2px solid #fff; border-radius: 50%;
+            border-top-color: transparent; animation: spin 1s linear infinite;
+        }
+        .btn-loading::before { content: "Please Wait... "; margin-right: 10px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        
+        /* Responsive */
+        @media (max-width: 768px) {
+            .sidebar { margin-left: -280px; }
+            .sidebar.active { margin-left: 0; }
+            .main-content { margin-left: 0; width: 100%; }
+        }
+    </style>
+</head>
+<body class="admin-body">
+
+    <!-- SIDEBAR -->
+    <nav class="sidebar" id="sidebar">
+        <div class="brand">
+            <span><i class="fas fa-shield-alt"></i> AdminPanel</span>
+            <i class="fas fa-times" style="cursor: pointer; display: none;" id="mobile-close-btn" onclick="toggleSidebar()"></i>
+        </div>
+        <ul class="menu">
+            <li class="menu-item active" onclick="showSection('dashboard', this)"><i class="fas fa-home"></i> Dashboard</li>
+            
+            <li class="has-dropdown">
+                <div class="menu-item" onclick="toggleDropdown(this)">
+                    <i class="fas fa-box"></i> Products <i class="fas fa-chevron-down dropdown-toggle-icon" style="margin-left: auto; font-size: 12px;"></i>
+                </div>
+                <ul class="dropdown-menu">
+                    <li class="dropdown-item" onclick="showSection('products', this)">All Products</li>
+                    <li class="dropdown-item" onclick="showSection('categories', this)">Categories</li>
+                    <li class="dropdown-item" onclick="showSection('subcategories', this)">Subcategories</li>
+                    <li class="dropdown-item" onclick="showSection('orders', this)">Orders</li>
+                    <li class="dropdown-item" onclick="showSection('promocode', this)">Promo Codes</li>
+                </ul>
+            </li>
+
+            <li class="menu-item" onclick="showSection('pincodes', this)"><i class="fas fa-map-marker-alt"></i> Pincodes</li>
+            <li class="menu-item" onclick="showSection('banner', this)"><i class="fas fa-image"></i> Banners</li>
+            <li class="menu-item" onclick="showSection('deliveryboy', this)"><i class="fas fa-motorcycle"></i> Delivery Boy</li>
+            <li class="menu-item" onclick="showSection('users', this)"><i class="fas fa-users"></i> Users</li>
+            <li class="menu-item" onclick="showSection('settings', this)"><i class="fas fa-cog"></i> Settings</li>
+        </ul>
+    </nav>
+
+    <!-- MAIN CONTENT -->
+    <div class="main-content">
+        <header>
+            <div class="header-left">
+                <i class="fas fa-bars" style="font-size: 24px; cursor: pointer;" onclick="toggleSidebar()"></i>
+                <div style="font-size: 20px; font-weight: 700; margin-left: 15px;" id="header-title">Dashboard Overview</div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <span style="font-weight: 600;">Super Admin</span>
+                <div style="width: 40px; height: 40px; background: #cbd5e1; border-radius: 50%; display: flex; align-items: center; justify-content: center;"><i class="fas fa-user" style="font-size: 18px;"></i></div>
+            </div>
+        </header>
+
+        <div class="content-wrapper">
+            
+            <!-- DASHBOARD -->
+            <div id="dashboard" class="section active">
+                <div class="card-grid">
+                    <div class="stat-card"><div class="stat-info"><h3 id="total-products">0</h3><p>Total Products</p></div><div class="stat-icon bg-blue"><i class="fas fa-box"></i></div></div>
+                    <div class="stat-card"><div class="stat-info"><h3 id="total-orders">0</h3><p>Total Orders</p></div><div class="stat-icon bg-purple"><i class="fas fa-shopping-cart"></i></div></div>
+                    <div class="stat-card"><div class="stat-info"><h3 id="total-users">0</h3><p>Total Users</p></div><div class="stat-icon bg-orange"><i class="fas fa-users"></i></div></div>
+                    <div class="stat-card"><div class="stat-info"><h3>$12,450</h3><p>Total Revenue</p></div><div class="stat-icon bg-green"><i class="fas fa-dollar-sign"></i></div></div>
+                </div>
+            </div>
+
+            <!-- PRODUCTS SCREEN -->
+            <div id="products" class="section">
+                <div class="action-bar">
+                    <div class="search-box">
+                        <i class="fas fa-search" style="color: #94a3b8;"></i>
+                        <input type="text" placeholder="Search products..." onkeyup="filterProducts(this.value)">
+                    </div>
+                    <button class="btn-primary" onclick="toggleAddProductScreen(true)">
+                        <i class="fas fa-plus"></i> Add New Product
+                    </button>
+                </div>
+                <div class="table-container">
+                    <div class="table-header"><h4>Product List</h4></div>
+                    <table><thead><tr><th>Image</th><th>Name</th><th>Category</th><th>Type</th><th>Price</th><th>Action</th></tr></thead><tbody id="product-table-body"></tbody></table>
+                </div>
+                
+                <!-- ADD PRODUCT OVERLAY -->
+                <div class="slide-overlay font-display" id="add-product-overlay">
+                    <div class="w-full bg-white min-h-screen flex flex-col relative pb-24">
+                        <div class="sticky top-0 z-50 flex items-center justify-between px-4 py-3 bg-white/95 backdrop-blur-md border-b border-gray-100">
+                            <button onclick="toggleAddProductScreen(false)" class="flex items-center justify-center w-10 h-10 -ml-2 text-gray-400 hover:text-gray-900 transition-colors"><span class="material-symbols-outlined text-2xl">close</span></button>
+                            <h2 class="text-lg font-bold leading-tight tracking-tight text-gray-900">Add Product</h2>
+                            <button class="text-primary text-base font-bold leading-normal tracking-wide hover:opacity-80 transition-opacity">Preview</button>
+                        </div>
+                        <div class="flex flex-col w-full h-full p-4">
+                            
+                            <!-- Product Images (Single Slot) -->
+                            <div class="flex flex-col mb-4">
+                                <h3 class="text-lg font-bold text-gray-900 mb-2">Product Image</h3>
+                                <div class="flex gap-3">
+                                    <div class="img-slot" onclick="triggerImgInput(1)">
+                                        <img id="prev-img-1" class="hidden" style="display:none;"><i class="fas fa-plus text-gray-400" id="icon-img-1"></i>
+                                        <div id="prog-1" class="upload-progress"></div>
+                                    </div>
+                                    <input type="file" id="img-input-1" hidden accept="image/*" onchange="handleImgPreview(this, 1)">
+                                </div>
+                            </div>
+
+                            <div class="flex flex-col gap-4">
+                                <div><label class="text-sm font-semibold text-gray-500 mb-1 block">Product Name</label><input id="p-name" class="input-custom" placeholder="e.g. Nike Air Max 90" type="text"/></div>
+                                <div><label class="text-sm font-semibold text-gray-500 mb-1 block">Description</label><textarea id="p-desc" class="input-custom" placeholder="Describe your product..." rows="3"></textarea></div>
+                                
+                                <div class="flex gap-4">
+                                    <div class="flex-1"><label class="text-sm font-semibold text-gray-500 mb-1 block">Price</label><input id="p-price" class="input-custom" placeholder="0.00" type="number"/></div>
+                                    <div class="flex-1"><label class="text-sm font-semibold text-gray-500 mb-1 block">Discount (%)</label><input id="p-discount" class="input-custom" placeholder="0" type="number"/></div>
+                                </div>
+
+                                <!-- Category Row -->
+                                <div>
+                                    <label class="text-sm font-semibold text-gray-500 mb-1 block">Category</label>
+                                    <div class="flex items-center">
+                                        <select id="p-cat" class="input-custom"><option value="">Select Category</option></select>
+                                        <div class="add-mini-btn" onclick="window.openCategoryModal()"><i class="fas fa-plus"></i></div>
+                                    </div>
+                                </div>
+
+                                <!-- Sub-Category Row -->
+                                <div>
+                                    <label class="text-sm font-semibold text-gray-500 mb-1 block">Sub-Category</label>
+                                    <div class="flex items-center">
+                                        <select id="p-subcat" class="input-custom"><option value="">Select Sub-Category</option></select>
+                                        <div class="add-mini-btn" onclick="window.openSubCategoryModal()"><i class="fas fa-plus"></i></div>
+                                    </div>
+                                </div>
+
+                                <div><label class="text-sm font-semibold text-gray-500 mb-1 block">Product Type</label><select id="p-type" class="input-custom"><option value="Best Selling Product">Best Selling Product</option><option value="New Offer Product">New Offer Product</option><option value="Popular Product">Popular Product</option><option value="Today Sale">Today Sale</option><option value="Future Product">Future Product</option><option value="Top Sale Product">Top Sale Product</option></select></div>
+                                
+                                <!-- Size Input -->
+                                <div><label class="text-sm font-semibold text-gray-500 mb-1 block">Sizes (comma separated)</label><input id="p-sizes" class="input-custom" placeholder="S, M, L, XL" type="text"/></div>
+                                
+                                <div><label class="text-sm font-semibold text-gray-500 mb-1 block">Product Color</label><div class="flex gap-2"><input id="p-color" class="input-custom" placeholder="#000000" type="text"/><input type="color" class="w-10 h-10 cursor-pointer border rounded" onchange="document.getElementById('p-color').value = this.value"></div></div>
+                            </div>
+                            <div class="h-24"></div>
+                        </div>
+                        <div class="fixed bottom-0 left-0 right-0 w-full max-w-[550px] mx-auto p-4 bg-white/95 backdrop-blur-xl border-t border-gray-100 z-50">
+                            <button id="save-btn" class="w-full flex items-center justify-center rounded-xl h-12 px-4 bg-primary text-white gap-2 text-base font-bold leading-normal shadow-lg shadow-primary/25 hover:bg-primary/90 active:scale-[0.98] transition-all">
+                                <span class="material-symbols-outlined text-[20px]">save</span>
+                                <span class="truncate">Save Product</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CATEGORIES SCREEN -->
+            <div id="categories" class="section">
+                <div class="action-bar">
+                    <div class="search-box"><i class="fas fa-search" style="color: #94a3b8;"></i><input type="text" placeholder="Search categories..."></div>
+                    <button class="btn-primary" onclick="openCategoryModal()"><i class="fas fa-plus"></i> Add Category</button>
+                </div>
+                <div class="table-container">
+                    <div class="table-header"><h4>All Categories</h4></div>
+                    <table><thead><tr><th>Image</th><th>Name</th><th>Action</th></tr></thead><tbody id="category-table-body"></tbody></table>
+                </div>
+                <!-- ADD CATEGORY MODAL -->
+                <div id="category-modal" class="modal-overlay">
+                    <div class="modal-box">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;"><h3 style="font-size:18px; font-weight:700;">Add Category</h3><i class="fas fa-times" style="cursor:pointer;" onclick="closeCategoryModal()"></i></div>
+                        <div style="margin-bottom:20px;">
+                            <label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Category Image</label>
+                            <input type="file" id="cat-img-input" hidden accept="image/*">
+                            <div id="cat-preview-container" style="width:100%; height:120px; border-radius:8px; overflow:hidden; border:1px solid #e2e8f0; display:none; position:relative;">
+                                <img id="cat-preview-img" src="" style="width:100%; height:100%; object-fit:cover;">
+                                <button onclick="removeCatImage()" style="position:absolute; top:5px; right:5px; background:white; border-radius:50%; width:24px; height:24px; display:flex; justify-content:center; align-items:center; color:red; border:none; cursor:pointer;"><i class="fas fa-times"></i></button>
+                            </div>
+                            <button id="add-cat-photo-btn" onclick="document.getElementById('cat-img-input').click()" style="width:100%; height:120px; border:2px dashed #cbd5e1; border-radius:8px; background:#f8fafc; color:#64748b; cursor:pointer; display:flex; flex-direction:column; justify-content:center; align-items:center;">
+                                <i class="fas fa-image" style="font-size:24px; margin-bottom:5px;"></i> <span>Upload Image</span>
+                            </button>
+                        </div>
+                        <div style="margin-bottom:20px;"><label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Category Name</label><input type="text" id="cat-name-input" class="input-custom" placeholder="e.g. Electronics"></div>
+                        <button id="save-cat-btn" class="btn-primary" style="width:100%;">Save Category</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SUBCATEGORIES SCREEN -->
+            <div id="subcategories" class="section">
+                <div class="action-bar">
+                    <div class="search-box"><i class="fas fa-search" style="color: #94a3b8;"></i><input type="text" placeholder="Search subcategories..."></div>
+                    <button class="btn-primary" onclick="openSubCategoryModal()"><i class="fas fa-plus"></i> Add Subcategory</button>
+                </div>
+                <div class="table-container">
+                    <div class="table-header"><h4>All Subcategories</h4></div>
+                    <table><thead><tr><th>Name</th><th>Action</th></tr></thead><tbody id="subcat-table-body"></tbody></table>
+                </div>
+                <div id="subcategory-modal" class="modal-overlay">
+                    <div class="modal-box">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;"><h3 style="font-size:18px; font-weight:700;">Add Subcategory</h3><i class="fas fa-times" style="cursor:pointer;" onclick="closeSubCategoryModal()"></i></div>
+                        <div style="margin-bottom:20px;"><label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Subcategory Name</label><input type="text" id="subcat-name-input" class="input-custom" placeholder="e.g. Mobile Phones"></div>
+                        <button id="save-subcat-btn" class="btn-primary" style="width:100%;">Save Subcategory</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PROMO CODE SCREEN -->
+            <div id="promocode" class="section">
+                <div class="action-bar">
+                    <div class="search-box"><i class="fas fa-search" style="color: #94a3b8;"></i><input type="text" placeholder="Search promo codes..."></div>
+                    <button class="btn-primary" onclick="openPromoModal()"><i class="fas fa-plus"></i> Add Promo Code</button>
+                </div>
+                <div class="table-container">
+                    <div class="table-header"><h4>Active Promo Codes</h4></div>
+                    <table><thead><tr><th>Code</th><th>Description</th><th>Discount ($)</th><th>Action</th></tr></thead><tbody id="promo-table-body"></tbody></table>
+                </div>
+                <!-- ADD PROMO MODAL -->
+                <div id="promo-modal" class="modal-overlay">
+                    <div class="modal-box">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;"><h3 style="font-size:18px; font-weight:700;">Add Promo Code</h3><i class="fas fa-times" style="cursor:pointer;" onclick="closePromoModal()"></i></div>
+                        <div style="margin-bottom:15px;"><label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Promo Code</label><input type="text" id="promo-code" class="input-custom" placeholder="e.g. SALE50"></div>
+                        <div style="margin-bottom:15px;"><label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Description</label><input type="text" id="promo-desc" class="input-custom" placeholder="e.g. 50% Off on Electronics"></div>
+                        <div style="margin-bottom:20px;"><label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Discount Amount</label><input type="number" id="promo-amount" class="input-custom" placeholder="0.00"></div>
+                        <button id="save-promo-btn" class="btn-primary" style="width:100%;">Save Promo Code</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PINCODES SCREEN -->
+            <div id="pincodes" class="section">
+                <div class="action-bar">
+                    <div class="search-box"><i class="fas fa-search" style="color: #94a3b8;"></i><input type="text" placeholder="Search pincodes..."></div>
+                </div>
+                <div style="padding: 20px; background: white; border-bottom: 1px solid #e2e8f0;">
+                    <h4 style="margin-bottom: 15px; font-weight: 700;">Add New Pincode</h4>
+                    <div style="display:flex; gap:15px; margin-bottom:20px;">
+                        <div style="flex:1;">
+                            <label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Pincode</label>
+                            <input type="text" id="pin-input" class="input-custom" placeholder="e.g. 700001">
+                        </div>
+                        <div style="flex:1;">
+                            <label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Place Name</label>
+                            <input type="text" id="place-input" class="input-custom" placeholder="e.g. Kolkata">
+                        </div>
+                    </div>
+                    <button id="save-pincode-btn" class="btn-primary" style="width:100%;">Save to Delivery Pincodes</button>
+                </div>
+                <div class="table-container">
+                    <div class="table-header"><h4>Serviceable Pincodes</h4></div>
+                    <table><thead><tr><th>Pincode</th><th>Place</th><th>Action</th></tr></thead><tbody id="pincode-table-body"></tbody></table>
+                </div>
+            </div>
+
+            <!-- BANNER SCREEN -->
+            <div id="banner" class="section">
+                <div class="action-bar">
+                    <div class="search-box"><i class="fas fa-search" style="color: #94a3b8;"></i><input type="text" placeholder="Search banners..."></div>
+                    <button class="btn-primary" onclick="toggleAddBannerScreen(true)"><i class="fas fa-plus"></i> Add Banner</button>
+                </div>
+                <div class="table-container">
+                    <div class="table-header"><h4>All Banners</h4></div>
+                    <table><thead><tr><th>Image</th><th>Action</th></tr></thead><tbody id="banner-table-body"></tbody></table>
+                </div>
+                <div class="slide-overlay font-display" id="add-banner-overlay">
+                    <div class="w-full bg-white min-h-screen flex flex-col relative pb-24">
+                        <div class="sticky top-0 z-50 flex items-center justify-between px-4 py-3 bg-white/95 backdrop-blur-md border-b border-gray-100">
+                            <button onclick="toggleAddBannerScreen(false)" class="flex items-center justify-center w-10 h-10 -ml-2 text-gray-400 hover:text-gray-900 transition-colors"><span class="material-symbols-outlined text-2xl">close</span></button>
+                            <h2 class="text-lg font-bold leading-tight tracking-tight text-gray-900">Add Banner</h2>
+                            <div style="width:24px;"></div>
+                        </div>
+                        <div class="flex flex-col w-full h-full p-4">
+                            <div class="flex flex-col mt-6">
+                                <div class="flex justify-between items-center pb-3"><h3 class="text-lg font-bold leading-tight text-gray-900">Banner Image</h3></div>
+                                <div>
+                                    <input type="file" id="banner-img-input" hidden accept="image/*">
+                                    <div id="banner-preview-container" class="relative aspect-video rounded-xl overflow-hidden bg-gray-50 border-2 border-primary shadow-sm mb-3 hidden">
+                                        <img id="banner-preview-img" src="" class="w-full h-full object-cover">
+                                        <button onclick="removeBannerImage()" class="absolute top-1 right-1 bg-white rounded-full p-1 text-red-500 shadow-sm hover:bg-red-50"><span class="material-symbols-outlined text-[18px]">close</span></button>
+                                    </div>
+                                    <button id="add-banner-btn" onclick="document.getElementById('banner-img-input').click()" class="flex flex-col items-center justify-center gap-2 aspect-video w-full rounded-xl border border-dashed border-gray-300 hover:border-primary hover:bg-primary/5 transition-all group bg-gray-50/50">
+                                        <div class="w-8 h-8 rounded-full bg-white border border-gray-200 flex items-center justify-center group-hover:bg-primary group-hover:border-primary text-gray-400 group-hover:text-white transition-all shadow-sm"><span class="material-symbols-outlined text-[20px]">add_photo_alternate</span></div>
+                                        <span class="text-xs font-bold text-gray-400 group-hover:text-primary transition-colors">Upload Banner</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="fixed bottom-0 left-0 right-0 w-full max-w-[480px] mx-auto p-4 bg-white/95 backdrop-blur-xl border-t border-gray-100 z-50">
+                            <button id="save-banner-btn" class="w-full flex items-center justify-center rounded-xl h-12 px-4 bg-primary text-white gap-2 text-base font-bold leading-normal shadow-lg shadow-primary/25 hover:bg-primary/90 active:scale-[0.98] transition-all"><span class="material-symbols-outlined text-[20px]">save</span><span class="truncate">Save Banner</span></button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ORDERS SCREEN -->
+            <div id="orders" class="section">
+                <div class="table-container">
+                    <div class="table-header"><h4>Order Management</h4></div>
+                    <table>
+                        <thead>
+                            <tr><th>Product</th><th>Order ID</th><th>User ID</th><th>Amount</th><th>Status</th><th>Delivery Boy</th><th>Action</th></tr>
+                        </thead>
+                        <tbody id="order-table-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- DELIVERY BOY SCREEN -->
+            <div id="deliveryboy" class="section">
+                <div class="action-bar">
+                    <div class="search-box"><i class="fas fa-search" style="color: #94a3b8;"></i><input type="text" placeholder="Search delivery boy..."></div>
+                    <button class="btn-primary" onclick="openDeliveryBoyModal()"><i class="fas fa-plus"></i> Add New</button>
+                </div>
+                <div class="table-container">
+                    <div class="table-header"><h4>Delivery Boy List</h4></div>
+                    <table><thead><tr><th>Name</th><th>Mobile</th><th>Email</th><th>Action</th></tr></thead><tbody id="delivery-boy-table-body"></tbody></table>
+                </div>
+                <!-- ADD DELIVERY BOY MODAL -->
+                <div id="delivery-boy-modal" class="modal-overlay">
+                    <div class="modal-box">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;"><h3 style="font-size:18px; font-weight:700;">Add Delivery Boy</h3><i class="fas fa-times" style="cursor:pointer;" onclick="closeDeliveryBoyModal()"></i></div>
+                        <div style="margin-bottom:15px;"><label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Name</label><input type="text" id="db-name" class="input-custom"></div>
+                        <div style="margin-bottom:15px;"><label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Mobile</label><input type="text" id="db-mobile" class="input-custom"></div>
+                        <div style="margin-bottom:15px;"><label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Email</label><input type="email" id="db-email" class="input-custom"></div>
+                        <div style="margin-bottom:20px;"><label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Password</label><input type="password" id="db-pass" class="input-custom"></div>
+                        <button id="save-delivery-boy-btn" class="btn-primary" style="width:100%;">Save</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- USERS SCREEN -->
+            <div id="users" class="section">
+                <div class="table-container">
+                    <div class="table-header"><h4>Registered Users</h4></div>
+                    <table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Action</th></tr></thead><tbody id="user-table-body"></tbody></table>
+                </div>
+            </div>
+
+            <!-- SETTINGS SCREEN -->
+            <div id="settings" class="section">
+                <div style="background: white; padding: 25px; border-bottom: 1px solid #e2e8f0;">
+                    <h4 style="margin-bottom:20px; font-weight:700;">General Settings</h4>
+                    <div style="margin-bottom:15px;">
+                        <label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Shopping Charge ($)</label>
+                        <input type="number" id="shopping-charge" class="input-custom" placeholder="0.00">
+                    </div>
+                    <div style="margin-bottom:15px;">
+                        <label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Delivery Boy Charge ($)</label>
+                        <input type="number" id="delivery-charge" class="input-custom" placeholder="0.00">
+                    </div>
+                    <div style="margin-bottom:20px;">
+                        <label style="display:block; margin-bottom:8px; font-size:14px; font-weight:500;">Update QR Code</label>
+                        <input type="file" id="qr-code-input" accept="image/*" class="input-custom">
+                        <div id="qr-preview" style="margin-top:10px; width:100px; height:100px; background:#f1f5f9; border-radius:6px; overflow:hidden; display:none;">
+                            <img id="qr-img" src="" style="width:100%; height:100%; object-fit:contain;">
+                        </div>
+                    </div>
+                    <button id="save-settings-btn" class="btn-primary">Save Changes</button>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- FIREBASE & LOGIC -->
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyBYv1g63FjMW_7_4ONclGFR0awrc8e6oWk",
+            authDomain: "data-entry-b112c.firebaseapp.com",
+            databaseURL: "https://data-entry-b112c-default-rtdb.firebaseio.com",
+            projectId: "data-entry-b112c",
+            storageBucket: "data-entry-b112c.firebasestorage.app",
+            messagingSenderId: "90944619164",
+            appId: "1:90944619164:web:394e8f001235a9eea3a359"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        // --- GLOBAL FUNCTIONS ---
+        window.toggleSidebar = function() { 
+            const sb = document.getElementById('sidebar');
+            const main = document.querySelector('.main-content');
+            if(sb.style.marginLeft === '0px' || sb.style.marginLeft === '') {
+                sb.style.marginLeft = '-280px';
+                main.style.marginLeft = '0';
+                main.style.width = '100%';
+            } else {
+                sb.style.marginLeft = '0px';
+                main.style.marginLeft = '280px';
+                main.style.width = 'calc(100% - 280px)';
+            }
+        }
+        
+        window.toggleDropdown = function(element) {
+            const parent = element.parentElement;
+            parent.classList.toggle('open');
+            const menu = parent.querySelector('.dropdown-menu');
+            menu.classList.toggle('open');
+        }
+
+        window.showSection = function(sectionId, element) {
+            document.querySelectorAll('.section').forEach(sec => sec.classList.remove('active'));
+            document.getElementById(sectionId).classList.add('active');
+            
+            document.querySelectorAll('.menu-item').forEach(item => item.classList.remove('active'));
+            document.querySelectorAll('.dropdown-item').forEach(item => item.classList.remove('active'));
+            
+            if(element) element.classList.add('active');
+            document.getElementById('header-title').innerText = sectionId.charAt(0).toUpperCase() + sectionId.slice(1);
+            
+            if(window.innerWidth < 768) {
+                document.getElementById('sidebar').style.marginLeft = '-280px';
+                document.querySelector('.main-content').style.marginLeft = '0';
+                document.querySelector('.main-content').style.width = '100%';
+            }
+        }
+
+        window.toggleAddProductScreen = function(show) { 
+            const overlay = document.getElementById('add-product-overlay'); 
+            show ? overlay.classList.add('open') : overlay.classList.remove('open'); 
+        }
+        window.toggleAddBannerScreen = function(show) { 
+            const overlay = document.getElementById('add-banner-overlay'); 
+            show ? overlay.classList.add('open') : overlay.classList.remove('open'); 
+        }
+
+        // --- MODALS ---
+        window.openCategoryModal = function() { document.getElementById('category-modal').classList.add('show'); }
+        window.closeCategoryModal = function() { document.getElementById('category-modal').classList.remove('show'); document.getElementById('cat-name-input').value = ''; removeCatImage(); }
+        window.openSubCategoryModal = function() { document.getElementById('subcategory-modal').classList.add('show'); }
+        window.closeSubCategoryModal = function() { document.getElementById('subcategory-modal').classList.remove('show'); document.getElementById('subcat-name-input').value = ''; }
+        
+        window.openPromoModal = function() { document.getElementById('promo-modal').classList.add('show'); }
+        window.closePromoModal = function() { 
+            document.getElementById('promo-modal').classList.remove('show'); 
+            document.getElementById('promo-code').value = '';
+            document.getElementById('promo-desc').value = '';
+            document.getElementById('promo-amount').value = '';
+        }
+
+        window.openDeliveryBoyModal = function() { document.getElementById('delivery-boy-modal').classList.add('show'); }
+        window.closeDeliveryBoyModal = function() { 
+            document.getElementById('delivery-boy-modal').classList.remove('show'); 
+            document.getElementById('db-name').value = '';
+            document.getElementById('db-mobile').value = '';
+            document.getElementById('db-email').value = '';
+            document.getElementById('db-pass').value = '';
+        }
+
+        // --- IMAGE LOGIC ---
+        function handleImageSelect(e, imgId, containerId, btnId, callback) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    callback(event.target.result);
+                    document.getElementById(imgId).src = event.target.result;
+                    if(document.getElementById(containerId)) document.getElementById(containerId).style.display = 'block';
+                    if(document.getElementById(btnId)) document.getElementById(btnId).style.display = 'none';
+                }
+                reader.readAsDataURL(file);
+            }
+        }
+        function resetImageInput(inputId, containerId, btnId) {
+            document.getElementById(inputId).value = "";
+            document.getElementById(containerId).style.display = 'none';
+            document.getElementById(btnId).style.display = 'flex';
+        }
+
+        let currentImageBase64 = {}; 
+        window.triggerImgInput = function(index) { document.getElementById(`img-input-${index}`).click(); }
+        window.handleImgPreview = function(input, index) {
+            const file = input.files[0];
+            if (file) {
+                // Simulate Progress Bar
+                const prog = document.getElementById(`prog-${index}`);
+                prog.style.width = '0%';
+                let width = 0;
+                const interval = setInterval(() => {
+                    if (width >= 100) {
+                        clearInterval(interval);
+                        prog.style.width = '0%'; // Hide
+                    } else {
+                        width += 10;
+                        prog.style.width = width + '%';
+                    }
+                }, 50); // fast simulation
+
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const res = e.target.result;
+                    currentImageBase64[`image${index}`] = res;
+                    const img = document.getElementById(`prev-img-${index}`);
+                    const icon = document.getElementById(`icon-img-${index}`);
+                    img.src = res;
+                    img.style.display = 'block';
+                    icon.style.display = 'none';
+                }
+                reader.readAsDataURL(file);
+            }
+        }
+
+        let currentBannerBase64 = "";
+        let currentCatBase64 = "";
+        
+        // --- DATA & LISTENERS ---
+        let deliveryBoysList = [];
+        let globalProductsMap = {}; 
+
+        // Listeners for Save Buttons
+        document.addEventListener('DOMContentLoaded', () => {
+            
+            document.getElementById('banner-img-input').addEventListener('change', (e) => handleImageSelect(e, 'banner-preview-img', 'banner-preview-container', 'add-banner-btn', (res) => currentBannerBase64 = res));
+            window.removeBannerImage = () => { currentBannerBase64 = ""; document.getElementById('banner-img-input').value = ""; document.getElementById('banner-preview-container').style.display = 'none'; document.getElementById('add-banner-btn').style.display = 'flex'; }
+
+            document.getElementById('cat-img-input').addEventListener('change', (e) => handleImageSelect(e, 'cat-preview-img', 'cat-preview-container', 'add-cat-photo-btn', (res) => currentCatBase64 = res));
+            window.removeCatImage = () => { currentCatBase64 = ""; document.getElementById('cat-img-input').value = ""; document.getElementById('cat-preview-container').style.display = 'none'; document.getElementById('add-cat-photo-btn').style.display = 'flex'; }
+
+            // Save Product
+            document.getElementById('save-btn').addEventListener('click', function() {
+                const btn = this;
+                const name = document.getElementById('p-name').value;
+                const price = document.getElementById('p-price').value;
+                
+                if(!name || !price) { alert("Please fill Product Name and Price"); return; }
+                
+                // Set Button to Loading
+                btn.classList.add('btn-loading');
+
+                const sizesInput = document.getElementById('p-sizes').value; 
+                let sizeData = {};
+                if(sizesInput) { const arr = sizesInput.split(',').map(s => s.trim()); arr.forEach(s => sizeData[s] = true); }
+                const mainImage = currentImageBase64['image1'] || "";
+
+                db.ref('products').push({
+                    name: name, description: document.getElementById('p-desc').value, price: price, discount: document.getElementById('p-discount').value,
+                    category: document.getElementById('p-cat').value, subcategory: document.getElementById('p-subcat').value, type: document.getElementById('p-type').value,
+                    color: document.getElementById('p-color').value, image: mainImage, images: currentImageBase64, size: sizeData, timestamp: Date.now()
+                }).then(() => {
+                    alert("Product Saved!");
+                    btn.classList.remove('btn-loading'); // Reset button
+                    location.reload();
+                });
+            });
+
+            // Save Other Items
+            document.getElementById('save-banner-btn').addEventListener('click', function() {
+                if(!currentBannerBase64) { alert("Please upload banner"); return; }
+                db.ref('banner').push({ image: currentBannerBase64, timestamp: Date.now() }).then(() => { alert("Banner Saved!"); removeBannerImage(); toggleAddBannerScreen(false); });
+            });
+
+            document.getElementById('save-cat-btn').addEventListener('click', function() {
+                const catName = document.getElementById('cat-name-input').value;
+                if(!catName) return;
+                db.ref('Categories').push({ name: catName, image: currentCatBase64, timestamp: Date.now() }).then(() => { alert("Category Added!"); closeCategoryModal(); });
+            });
+
+            document.getElementById('save-subcat-btn').addEventListener('click', function() {
+                const val = document.getElementById('subcat-name-input').value;
+                if(val) db.ref('Subcategories').push({ name: val, timestamp: Date.now() }).then(() => { alert("Added!"); closeSubCategoryModal(); });
+            });
+
+            document.getElementById('save-promo-btn').addEventListener('click', function() {
+                const code = document.getElementById('promo-code').value;
+                const desc = document.getElementById('promo-desc').value;
+                const amount = document.getElementById('promo-amount').value;
+                if(code && amount) db.ref('promocodes').push({ code, description: desc, amount, timestamp: Date.now() }).then(() => { alert("Promo Added!"); closePromoModal(); });
+            });
+
+            document.getElementById('save-pincode-btn').addEventListener('click', function() {
+                const code = document.getElementById('pin-input').value;
+                const place = document.getElementById('place-input').value;
+                if(code && place) db.ref('pincode').push({ code, place, timestamp: Date.now() }).then(() => { alert("Pincode Saved!"); document.getElementById('pin-input').value=''; document.getElementById('place-input').value=''; });
+            });
+
+            document.getElementById('save-delivery-boy-btn').addEventListener('click', function() {
+                const name = document.getElementById('db-name').value;
+                const mobile = document.getElementById('db-mobile').value;
+                const email = document.getElementById('db-email').value;
+                const pass = document.getElementById('db-pass').value;
+                if(name && mobile) db.ref('deliveryboy').push({ name, mobile, email, password: pass, timestamp: Date.now() }).then(() => { alert("Delivery Boy Added!"); closeDeliveryBoyModal(); });
+            });
+            
+            document.getElementById('save-settings-btn').addEventListener('click', function() {
+                const settingsData = { shoppingCharge: document.getElementById('shopping-charge').value, deliveryCharge: document.getElementById('delivery-charge').value };
+                // Image handling for QR if needed (omitted for brevity)
+                db.ref('settings').update(settingsData).then(() => alert("Settings Updated!"));
+            });
+        });
+
+        // --- FETCH DATA ---
+        db.ref('products').on('value', snap => {
+            const data = snap.val();
+            const tbody = document.getElementById('product-table-body');
+            tbody.innerHTML = ''; globalProductsMap = {};
+            if(data) {
+                Object.keys(data).forEach(key => {
+                    const p = data[key]; globalProductsMap[key] = p.image;
+                    const img = p.image ? `<img src="${p.image}" style="width:40px; height:40px; border-radius:6px; object-fit:cover;">` : '';
+                    tbody.innerHTML += `<tr><td>${img}</td><td>${p.name}</td><td>${p.category}</td><td><span style="background:#eff6ff; color:#3b82f6; padding:2px 8px; border-radius:4px; font-size:11px;">${p.type}</span></td><td>$${p.price}</td><td><button onclick="deleteItem('products', '${key}')" style="color:red;"><i class="fas fa-trash"></i></button></td></tr>`;
+                });
+                document.getElementById('total-products').innerText = Object.keys(data).length;
+            }
+        });
+
+        db.ref('Categories').on('value', snap => {
+            const data = snap.val();
+            const dd = document.getElementById('p-cat');
+            const tb = document.getElementById('category-table-body');
+            dd.innerHTML = '<option value="">Select Category</option>'; tb.innerHTML = '';
+            if(data) Object.keys(data).forEach(key => {
+                const c = data[key];
+                dd.innerHTML += `<option value="${c.name}">${c.name}</option>`;
+                const img = c.image ? `<img src="${c.image}" style="width:40px; height:40px; border-radius:6px; object-fit:cover;">` : '';
+                tb.innerHTML += `<tr><td>${img}</td><td>${c.name}</td><td><button onclick="deleteItem('Categories', '${key}')" style="color:red;"><i class="fas fa-trash"></i></button></td></tr>`;
+            });
+        });
+
+        db.ref('Subcategories').on('value', snap => {
+            const data = snap.val();
+            const dd = document.getElementById('p-subcat');
+            const tb = document.getElementById('subcat-table-body');
+            dd.innerHTML = '<option value="">Select Sub-Category</option>'; tb.innerHTML = '';
+            if(data) Object.keys(data).forEach(key => {
+                const s = data[key];
+                dd.innerHTML += `<option value="${s.name}">${s.name}</option>`;
+                tb.innerHTML += `<tr><td>${s.name}</td><td><button onclick="deleteItem('Subcategories', '${key}')" style="color:red;"><i class="fas fa-trash"></i></button></td></tr>`;
+            });
+        });
+
+        db.ref('banner').on('value', snap => {
+            const tb = document.getElementById('banner-table-body'); tb.innerHTML = '';
+            if(snap.val()) Object.keys(snap.val()).forEach(key => {
+                const b = snap.val()[key];
+                tb.innerHTML += `<tr><td><img src="${b.image}" style="width:100px; border-radius:6px;"></td><td><button onclick="deleteItem('banner', '${key}')" style="color:red;"><i class="fas fa-trash"></i></button></td></tr>`;
+            });
+        });
+
+        db.ref('promocodes').on('value', snap => {
+            const tb = document.getElementById('promo-table-body'); tb.innerHTML = '';
+            if(snap.val()) Object.keys(snap.val()).forEach(key => {
+                const p = snap.val()[key];
+                tb.innerHTML += `<tr><td>${p.code}</td><td>${p.description}</td><td>$${p.amount}</td><td><button onclick="deleteItem('promocodes', '${key}')" style="color:red;"><i class="fas fa-trash"></i></button></td></tr>`;
+            });
+        });
+
+        db.ref('pincode').on('value', snap => {
+            const tb = document.getElementById('pincode-table-body'); tb.innerHTML = '';
+            if(snap.val()) Object.keys(snap.val()).forEach(key => {
+                const p = snap.val()[key];
+                tb.innerHTML += `<tr><td>${p.code}</td><td>${p.place}</td><td><button onclick="deleteItem('pincode', '${key}')" style="color:red;"><i class="fas fa-trash"></i></button></td></tr>`;
+            });
+        });
+
+        db.ref('deliveryboy').on('value', snap => {
+            const tb = document.getElementById('delivery-boy-table-body'); tb.innerHTML = '';
+            deliveryBoysList = [];
+            if(snap.val()) Object.keys(snap.val()).forEach(key => {
+                const d = snap.val()[key];
+                deliveryBoysList.push({id: key, name: d.name});
+                tb.innerHTML += `<tr><td>${d.name}</td><td>${d.mobile}</td><td>${d.email}</td><td><button onclick="deleteItem('deliveryboy', '${key}')" style="color:red;"><i class="fas fa-trash"></i></button></td></tr>`;
+            });
+        });
+
+        db.ref('users').on('value', snap => {
+            const tb = document.getElementById('user-table-body'); tb.innerHTML = '';
+            const data = snap.val();
+            if(data) {
+                document.getElementById('total-users').innerText = Object.keys(data).length;
+                Object.keys(data).forEach(key => {
+                    const u = data[key];
+                    tb.innerHTML += `<tr><td>${u.name || 'User'}</td><td>${u.email || '-'}</td><td>${u.status || 'Active'}</td><td><button onclick="toggleUser('${key}', '${u.status}')">Block/Unblock</button></td></tr>`;
+                });
+            }
+        });
+
+        db.ref('settings').on('value', snap => {
+            if(snap.exists()) {
+                document.getElementById('shopping-charge').value = snap.val().shoppingCharge || '';
+                document.getElementById('delivery-charge').value = snap.val().deliveryCharge || '';
+            }
+        });
+
+        // ORDERS LOGIC
+        db.ref('orders').on('value', snap => {
+            const tb = document.getElementById('order-table-body'); tb.innerHTML = '';
+            const data = snap.val();
+            let total = 0;
+            if(data) {
+                Object.keys(data).forEach(userId => {
+                    const userOrders = data[userId];
+                    Object.keys(userOrders).forEach(orderId => {
+                        const o = userOrders[orderId];
+                        total++;
+                        
+                        // Dropdowns
+                        let statusHtml = `<select onchange="updateOrderStatus('${userId}', '${orderId}', this.value)" class="table-select">`;
+                        ['Placed','Packed','Out for Delivery','Delivered'].forEach(st => statusHtml += `<option value="${st}" ${o.status === st ? 'selected' : ''}>${st}</option>`);
+                        statusHtml += `</select>`;
+
+                        let delHtml = `<select onchange="assignDelivery('${userId}', '${orderId}', this.value)" class="table-select"><option value="">Select</option>`;
+                        deliveryBoysList.forEach(db => delHtml += `<option value="${db.id}" ${o.deliveryBoyId===db.id?'selected':''}>${db.name}</option>`);
+                        delHtml += `</select>`;
+
+                        let img = '';
+                        if(o.items) { const pid = Object.keys(o.items)[0]; if(globalProductsMap[pid]) img = `<img src="${globalProductsMap[pid]}" style="width:40px;">`; }
+
+                        tb.innerHTML += `<tr><td>${img}</td><td>#${orderId.substr(-6)}</td><td>${userId.substr(0,5)}</td><td>$${o.total}</td><td>${statusHtml}</td><td>${delHtml}</td><td><button onclick="deleteOrder('${userId}', '${orderId}')" style="color:red;"><i class="fas fa-trash"></i></button></td></tr>`;
+                    });
+                });
+            }
+            document.getElementById('total-orders').innerText = total;
+        });
+
+        // --- GLOBAL ACTIONS ---
+        window.deleteItem = function(node, key) { if(confirm("Delete?")) db.ref(node + '/' + key).remove(); }
+        window.deleteOrder = function(uid, oid) { if(confirm("Delete Order?")) db.ref(`orders/${uid}/${oid}`).remove(); }
+        window.toggleUser = function(uid, status) { const ns = status==='Active'?'Blocked':'Active'; db.ref('users/'+uid).update({status: ns}); }
+        
+        window.updateOrderStatus = function(uid, oid, val) { db.ref(`orders/${uid}/${oid}`).update({status: val}); }
+        window.assignDelivery = function(uid, oid, dbId) { 
+            db.ref(`orders/${uid}/${oid}`).update({deliveryBoyId: dbId});
+            // Sync to delivery boy node if needed
+        }
+
+    </script>
+</body>
+</html>
